@@ -18,7 +18,7 @@
 #>
 
 param(
-    [string]$Model      = "qwen2.5-coder:3b",   # meio-termo: código bom + rápido; alt: "7b" (melhor), "llama3.2:3b" (mais rápido)
+    [string]$Model      = "qwen2.5-coder:3b",   # recomendado: evita tool hallucinations; alt: "7b" (mais inteligente), "llama3.2:3b" (rápido, mas instável)
     [int]$ProxyPort         = 4000,
     [int]$OllamaPort        = 11434,
     [switch]$SkipClaude,
