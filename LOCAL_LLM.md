@@ -1,248 +1,212 @@
-# 🔒 Local LLM Setup — Claude Code com Ollama
+# 🔒 Local LLM Setup — Claude Code + Ollama (Zero Cloud)
 
-> **Objetivo:** Rodar o `claude-code` 100% offline, usando modelos locais via Ollama, sem nenhuma chamada externa real.
+> **Objetivo:** Rodar o `claude-code` 100% offline, sem nenhuma chamada à API da Anthropic,
+> sem OAuth, sem telemetria — usando modelos locais via Ollama.
+
+---
+
+## Por que isso existe?
+
+O Claude Code oficial exige:
+1. Autenticação OAuth no browser (cloud.anthropic.com)
+2. Chave de API válida (paga) para cada requisição
+3. Envio de telemetria e dados de uso
+
+Este fork substitui toda essa cadeia por um **proxy Node.js local** que intercepta as
+chamadas do SDK Anthropic e as redireciona para o Ollama — sem dependência de nenhum
+serviço externo.
+
+---
 
 ## Arquitetura
 
 ```
-┌──────────────┐     Anthropic API      ┌──────────────┐     OpenAI API      ┌──────────────┐
-│  Claude Code │ ─────────────────────▸  │   LiteLLM    │ ─────────────────▸  │    Ollama    │
-│  (TypeScript)│     localhost:4000      │   (Proxy)    │    localhost:11434  │  (Local LLM) │
-└──────────────┘                         └──────────────┘                     └──────────────┘
+┌──────────────────┐  Anthropic API (HTTP)  ┌─────────────────────┐  Ollama API (HTTP)  ┌──────────────┐
+│   Claude Code    │ ──────────────────────▶ │   ollama-proxy.mjs  │ ───────────────────▶ │    Ollama    │
+│ (TypeScript CLI) │    localhost:4000        │   (Node.js puro)    │   localhost:11434    │  (Local LLM) │
+└──────────────────┘                         └─────────────────────┘                      └──────────────┘
 ```
 
-**Por que não apontar direto?**
-O `claude-code` usa o SDK da Anthropic (`@anthropic-ai/sdk`), que fala o protocolo **Anthropic Messages API** (`POST /v1/messages`). O Ollama expõe **OpenAI-compatible API** (`POST /v1/chat/completions`). São formatos diferentes — o LiteLLM faz a tradução automaticamente.
+**Tradução feita pelo proxy:**
+| Anthropic (entrada) | Ollama (saída) |
+|---------------------|----------------|
+| `POST /v1/messages` | `POST /api/chat` |
+| `tools[]` (input_schema) | `tools[]` (parameters) |
+| `tool_use` blocks | `tool_calls` |
+| `tool_result` messages | `{role: "tool"}` |
+| SSE streaming | Resposta completa → SSE sintético |
 
 ---
 
 ## Pré-requisitos
 
-| Componente | Versão Mínima | Instalação |
-|------------|--------------|------------|
+| Componente | Versão | Link |
+|------------|--------|------|
 | **Ollama** | 0.3+ | [ollama.com/download](https://ollama.com/download) |
-| **Python** | 3.9+ | [python.org](https://python.org) |
-| **LiteLLM** | 1.40+ | `pip install "litellm[proxy]"` |
-| **Node.js** | 18+ | Já instalado (para claude-code) |
+| **Node.js** | 18+ | [nodejs.org](https://nodejs.org) |
+| **claude** CLI | qualquer | `npm i -g @anthropic-ai/claude-code` |
+
+Python e LiteLLM **não são necessários** — o proxy é Node.js puro, sem dependências.
 
 ---
 
-## Guia Rápido
+## Início Rápido
 
-### 1. Instalar e iniciar o Ollama
+### 1. Instalar Ollama e baixar um modelo
 
 ```powershell
-# Baixar um modelo (recomendado para código)
+# Recomendado: equilíbrio velocidade × qualidade de código
+ollama pull qwen2.5-coder:3b
+
+# Alternativa mais rápida (geral)
+ollama pull llama3.2:3b
+
+# Alternativa mais capaz (código complexo)
 ollama pull qwen2.5-coder:7b
-
-# Verificar que está rodando
-ollama list
 ```
 
-> O Ollama inicia automaticamente na instalação. Se não estiver rodando:
-> ```powershell
-> ollama serve
-> ```
-
-### 2. Instalar o LiteLLM
+### 2. Iniciar o stack completo
 
 ```powershell
-pip install "litellm[proxy]"
-```
-
-### 3. Iniciar tudo (script automatizado)
-
-```powershell
-# A partir da raiz do projeto claude-code:
+# A partir da raiz do projeto:
 .\scripts\start-ollama-proxy.ps1
 ```
 
-O script:
-- ✅ Verifica se Ollama está rodando
-- ✅ Verifica se o modelo está disponível
-- ✅ Instala LiteLLM se necessário
-- ✅ Inicia o proxy na porta 4000
-- ✅ Configura as variáveis de ambiente
-- ✅ Testa a tradução de API
+O script faz automaticamente:
+- ✅ Verifica se o Ollama está rodando e o modelo disponível
+- ✅ Mata instâncias antigas do proxy na porta 4000
+- ✅ Inicia o `ollama-proxy.mjs` em background
+- ✅ Configura todas as variáveis de ambiente
+- ✅ Valida o proxy (health → models → mensagem de teste)
+- ✅ Abre o Claude Code em **bare mode** (sem login, sem OAuth)
 
-### 4. Ou configure manualmente
+### 3. Escolher um modelo diferente
 
 ```powershell
-# Terminal 1: LiteLLM proxy
-python -m litellm --config litellm-config.yaml --port 4000 --host 127.0.0.1
+.\scripts\start-ollama-proxy.ps1 -Model "qwen2.5-coder:7b"
+.\scripts\start-ollama-proxy.ps1 -Model "llama3.2:3b"
+.\scripts\start-ollama-proxy.ps1 -SkipClaude    # só sobe o proxy, sem abrir o Claude
+.\scripts\start-ollama-proxy.ps1 -SkipValidation # pula os testes de health
+```
 
-# Terminal 2: Claude Code
-$env:ANTHROPIC_BASE_URL = "http://127.0.0.1:4000"
-$env:ANTHROPIC_API_KEY = "sk-local-dev"
-$env:ANTHROPIC_MODEL = "claude-3-5-sonnet-20241022"
+---
+
+## Como o Login foi Eliminado
+
+O Claude Code usa o campo `CLAUDE_CODE_SIMPLE=1` (bare mode) para:
+- Autenticar **estritamente** por `ANTHROPIC_API_KEY` (env var)
+- Pular todo o fluxo OAuth / browser
+- Não fazer leituras de keychain ou credenciais do sistema
+
+Combinado com `ANTHROPIC_BASE_URL=http://127.0.0.1:4000`, o SDK nunca tenta
+contato com os servidores da Anthropic.
+
+```powershell
+# Variáveis configuradas pelo script:
+$env:ANTHROPIC_BASE_URL   = "http://127.0.0.1:4000"
+$env:ANTHROPIC_API_KEY    = "sk-local-dev"        # qualquer valor, proxy aceita
+$env:ANTHROPIC_AUTH_TOKEN = "sk-local-dev"
+$env:CLAUDE_CODE_SIMPLE   = "1"                   # bare mode — sem OAuth
 $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
-
-npx claude
+$env:DISABLE_TELEMETRY    = "1"
+$env:DISABLE_UPDATES      = "1"
 ```
 
 ---
 
-## Validação
+## Modelos Testados
 
-```powershell
-# Testar o stack completo
-node scripts/validate-local-llm.mjs
+| Modelo | Tamanho | Velocidade | Tool Use | Ideal para |
+|--------|---------|-----------|----------|-----------|
+| `llama3.2:3b` | 1.9 GB | ⚡⚡⚡ | ✅ | Respostas rápidas, uso geral |
+| `qwen2.5-coder:3b` | 1.9 GB | ⚡⚡⚡ | ✅ | **Padrão recomendado** — código + velocidade |
+| `qwen2.5-coder:7b` | 4.4 GB | ⚡⚡ | ✅ | Código complexo, raciocínio técnico |
+| `llama3.1:8b` | 4.6 GB | ⚡⚡ | ✅ | Equilíbrio geral |
+| `qwen2.5-coder:14b` | 8.4 GB | ⚡ | ✅ | Máxima qualidade, hardware alto |
 
-# Testar apenas Ollama
-curl http://127.0.0.1:11434/api/tags
-
-# Testar LiteLLM
-curl http://127.0.0.1:4000/health/liveliness
-
-# Testar tradução Anthropic
-curl -X POST http://127.0.0.1:4000/v1/messages `
-  -H "Content-Type: application/json" `
-  -H "x-api-key: sk-local-dev" `
-  -H "anthropic-version: 2023-06-01" `
-  -d '{"model":"claude-3-5-sonnet-20241022","max_tokens":20,"messages":[{"role":"user","content":"ping"}]}'
-```
-
----
-
-## Modelo Testado
-
-| Modelo | Tamanho | RAM Necessária | Qualidade para Código |
-|--------|---------|---------------|----------------------|
-| `qwen2.5-coder:7b` | ~4.5 GB | 8 GB+ | ⭐⭐⭐ Boa |
-| `qwen2.5-coder:14b` | ~9 GB | 16 GB+ | ⭐⭐⭐⭐ Muito boa |
-| `deepseek-coder-v2:16b` | ~10 GB | 16 GB+ | ⭐⭐⭐⭐ Muito boa |
-| `codellama:34b` | ~20 GB | 32 GB+ | ⭐⭐⭐⭐⭐ Excelente |
-
-Para trocar o modelo:
-1. `ollama pull <modelo>`
-2. Edite `litellm-config.yaml` → troque `ollama/qwen2.5-coder:7b` pelo novo modelo
-3. Reinicie o LiteLLM
-
----
-
-## Variáveis de Ambiente
-
-| Variável | Valor | Descrição |
-|----------|-------|-----------|
-| `ANTHROPIC_BASE_URL` | `http://127.0.0.1:4000` | Redireciona SDK para o LiteLLM local |
-| `ANTHROPIC_API_KEY` | `sk-local-dev` | Chave dummy (LiteLLM aceita qualquer uma) |
-| `ANTHROPIC_MODEL` | `claude-3-5-sonnet-20241022` | Nome mapeado no `litellm-config.yaml` |
-| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` | Desabilita telemetria e traffic desnecessário |
+> **Nota sobre Tool Use:** modelos menores às vezes emitem a chamada de ferramenta
+> como JSON no texto em vez de `tool_calls` estruturado. O proxy detecta e converte
+> automaticamente via `parseTextToolCalls()`.
 
 ---
 
 ## Limitações Conhecidas
 
-### ⚠️ Funcionalidades que NÃO funcionam com modelos locais
-
 | Feature | Status | Motivo |
 |---------|--------|--------|
-| **Tool Use / Function Calling** | ⚠️ Parcial | Modelos menores podem não formatar tool calls corretamente |
-| **Extended Thinking** | ❌ Não funciona | Feature exclusiva dos modelos Claude |
-| **Prompt Caching** | ❌ Não funciona | Feature da API Anthropic, ignorada pelo LiteLLM |
-| **1M Context Window** | ❌ Não funciona | Modelos locais têm contexto menor (4K-128K) |
-| **Image/Vision Input** | ⚠️ Parcial | Depende do modelo Ollama escolhido |
-| **Streaming** | ✅ Funciona | LiteLLM traduz corretamente |
-| **Multi-turn Conversations** | ✅ Funciona | Tradução transparente |
-| **Code Generation** | ✅ Funciona | Qualidade depende do modelo |
-
-### ⚠️ Erros esperados
-
-- **`tool_use` errors:** O claude-code pode tentar chamar tools que o modelo local não suporta. Alguns comandos avançados podem falhar.
-- **`max_tokens` warnings:** Modelos locais podem ter limites diferentes.
-- **Respostas mais lentas:** Modelos locais dependem da sua GPU/CPU. Espere 5-30s por resposta com modelos 7B em CPU.
-- **Formatação diferente:** O modelo local pode não seguir exatamente as convenções de formatação do Claude.
+| **Tool Use / Function Calling** | ⚠️ Parcial | Modelos 3B podem alucinar tool calls |
+| **Extended Thinking** | ❌ | Feature exclusiva Claude — parâmetro descartado pelo proxy |
+| **Prompt Caching** | ❌ | Feature da API Anthropic — ignorada silenciosamente |
+| **Contexto > 128K** | ❌ | Limitação dos modelos locais |
+| **Vision / Imagens** | ❌ | Não implementado no proxy |
+| **Streaming SSE** | ✅ | Proxy coleta resposta completa e emite SSE sintético |
+| **Multi-turn / histórico** | ✅ | Conversão bidirecional de mensagens |
+| **Geração de código** | ✅ | Qualidade depende do modelo |
+| **Comandos bash locais** | ✅ | Claude Code executa localmente — modelo só decide o comando |
 
 ---
 
-## Segurança
+## Arquivos do Fork
 
-### O que continua protegido
-
-- ✅ **Safety net ativo:** O `globalNetworkBlocker.ts` continua bloqueando todas as conexões externas
-- ✅ **Localhost permitido:** Conexões para `127.0.0.1`, `localhost`, `::1` passam normalmente
-- ✅ **Dashboard de auditoria:** Todas as tentativas bloqueadas continuam sendo logadas
-- ✅ **Aba "Local LLM":** O dashboard mostra o status do Ollama e LiteLLM em tempo real
-- ✅ **Zero telemetria:** Nenhum dado sai da máquina
-
-### Verificação
-
-Abra o dashboard de auditoria para confirmar:
-```
-.local-outbound-audit/dashboard.html
-```
-
-A aba **"Local LLM"** mostra:
-- Status do Ollama (online/offline)
-- Status do LiteLLM (online/offline)
-- Modelo ativo
-- Variáveis de ambiente configuradas
-- Log de chamadas locais permitidas
-
----
-
-## Voltar para o Modo Seguro (sem provider)
-
-Para desconectar do Ollama e voltar ao estado "totalmente bloqueado":
-
-```powershell
-# Remover variáveis
-Remove-Item Env:\ANTHROPIC_BASE_URL -ErrorAction SilentlyContinue
-Remove-Item Env:\ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
-Remove-Item Env:\ANTHROPIC_MODEL -ErrorAction SilentlyContinue
-
-# Parar LiteLLM (encontre o PID)
-Get-Process -Name python | Where-Object { $_.CommandLine -like '*litellm*' } | Stop-Process
-
-# Parar Ollama (opcional)
-ollama stop
-```
-
-O safety net continuará ativo — todas as chamadas externas permanecem bloqueadas.
+| Arquivo | Função |
+|---------|--------|
+| `scripts/ollama-proxy.mjs` | Proxy Node.js (Anthropic API → Ollama) |
+| `scripts/start-ollama-proxy.ps1` | Bootstrap: inicia stack + valida + abre Claude |
+| `scripts/validate-local-llm.mjs` | Validação isolada do stack |
+| `scripts/validate-outbound-audit.mjs` | Auditoria de chamadas externas |
+| `src/security/globalNetworkBlocker.ts` | Bloqueia chamadas externas em runtime |
+| `src/security/outboundAudit.ts` | Log de todas as tentativas de rede |
+| `src/services/analytics/*` | Telemetria da Anthropic — neutralizada |
+| `litellm-config.yaml` | Config legada do LiteLLM (substituído, mantido como referência) |
 
 ---
 
 ## Troubleshooting
 
-### "Ollama is not running"
+### "Not logged in · Run /login"
+Não é um erro bloqueante — o Claude Code exibe o aviso mas opera normalmente
+em bare mode. Se o Claude Code abrir uma URL do browser, certifique-se de que
+`CLAUDE_CODE_SIMPLE=1` está setado antes de iniciar.
+
+### Proxy não responde
 ```powershell
-ollama serve   # Inicia o serviço
-ollama list    # Verifica modelos
+# Verificar se está escutando
+Get-NetTCPConnection -LocalPort 4000 -State Listen
+
+# Testar manualmente
+Invoke-RestMethod http://127.0.0.1:4000/health
 ```
 
-### "LiteLLM failed to start"
+### Resposta muito lenta
 ```powershell
-# Verificar se a porta está livre
-Get-NetTCPConnection -LocalPort 4000
-
-# Iniciar com debug
-python -m litellm --config litellm-config.yaml --port 4000 --detailed_debug
+# Trocar para modelo menor
+.\scripts\start-ollama-proxy.ps1 -Model "qwen2.5-coder:3b"
+# ou
+.\scripts\start-ollama-proxy.ps1 -Model "llama3.2:3b"
 ```
 
-### "Model not found"
-```powershell
-ollama pull qwen2.5-coder:7b
-# Edite litellm-config.yaml se usar outro modelo
-```
+### Modelo emite tool call como texto JSON
+O proxy tem detecção automática (`parseTextToolCalls`) — se o modelo emitir
+`{"name":"Bash","arguments":{...}}` no texto, o proxy converte para `tool_use`
+e sinaliza `stop_reason: "tool_use"` para o Claude Code executar normalmente.
 
-### "Translation error"
-O LiteLLM pode ter problemas com alguns formatos. Verifique:
+### Ollama não está rodando
 ```powershell
-# Teste direto ao Ollama (OpenAI format)
-curl -X POST http://127.0.0.1:11434/v1/chat/completions `
-  -H "Content-Type: application/json" `
-  -d '{"model":"qwen2.5-coder:7b","messages":[{"role":"user","content":"hello"}]}'
+ollama serve        # Inicia o daemon
+ollama list         # Verifica modelos instalados
+ollama pull qwen2.5-coder:3b  # Baixa o modelo padrão
 ```
 
 ---
 
-## Arquivos Relacionados
+## Voltar ao Modo Sem Proxy
 
-| Arquivo | Descrição |
-|---------|-----------|
-| `litellm-config.yaml` | Configuração do proxy LiteLLM |
-| `scripts/start-ollama-proxy.ps1` | Script de setup automatizado |
-| `scripts/validate-local-llm.mjs` | Script de validação do stack |
-| `.local-outbound-audit/dashboard.html` | Dashboard com aba Local LLM |
-| `src/security/globalNetworkBlocker.ts` | Safety net (permite localhost) |
-| `src/security/outboundAudit.ts` | Engine de auditoria |
+```powershell
+# Parar o proxy
+Get-NetTCPConnection -LocalPort 4000 -State Listen |
+  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+
+# Limpar variáveis do ambiente atual
+Remove-Item Env:\ANTHROPIC_BASE_URL, Env:\ANTHROPIC_API_KEY,
+            Env:\CLAUDE_CODE_SIMPLE, Env:\ANTHROPIC_AUTH_TOKEN -ErrorAction SilentlyContinue
+```

@@ -1,3 +1,28 @@
+# Claude Code — Local Fork (Ollama / Zero Cloud)
+
+> **Este é um fork não-oficial** com modificações para rodar o Claude Code
+> **100% localmente**, sem autenticação cloud, sem telemetria e sem custo de API.
+>
+> 📖 **[Leia LOCAL_LLM.md](./LOCAL_LLM.md)** para o guia completo de setup.
+
+## O que foi adicionado neste fork
+
+| Componente | Descrição |
+|------------|-----------|
+| `scripts/ollama-proxy.mjs` | Proxy Node.js que traduz Anthropic API → Ollama |
+| `scripts/start-ollama-proxy.ps1` | Bootstrap: sobe stack, valida e abre Claude em bare mode |
+| `src/security/globalNetworkBlocker.ts` | Bloqueia chamadas externas em runtime |
+| `src/security/outboundAudit.ts` | Audita todas as tentativas de rede |
+| `src/services/analytics/*` | Telemetria da Anthropic neutralizada |
+
+**Início rápido:**
+```powershell
+ollama pull qwen2.5-coder:3b
+.\scripts\start-ollama-proxy.ps1
+```
+
+---
+
 # Claude Code (Unofficial Source Extraction)
 
 > **This is NOT an official Anthropic repository.**
