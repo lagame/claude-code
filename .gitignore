@@ -142,3 +142,7 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Local Outbound Audit — runtime logs only (README.md and dashboard.html ARE versioned)
+.local-outbound-audit/outbound-events.jsonl
+.local-outbound-audit/outbound-events.pretty.json

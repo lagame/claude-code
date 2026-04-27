@@ -1,0 +1,32 @@
+# ============================================================================
+# LiteLLM Proxy Configuration - Local LLM via Ollama
+# ============================================================================
+#
+# Architecture:
+#   Claude Code -> LiteLLM (localhost:4000) -> Ollama (localhost:11434)
+#
+# Usage:
+#   litellm --config litellm-config.yaml --port 4000
+#
+# ============================================================================
+
+model_list:
+  # Route every claude model name -> qwen2.5-coder:7b locally
+  - model_name: "claude-*"
+    litellm_params:
+      model: "ollama_chat/qwen2.5-coder:7b"
+      api_base: "http://127.0.0.1:11434"
+      api_key: "ollama"
+      drop_params: true
+
+litellm_settings:
+  drop_params: true
+  modify_params: true
+  num_retries: 1
+  request_timeout: 600
+  telemetry: false
+  # Strip any params that Ollama doesn't understand
+  remove_incompatible_fields: true
+
+general_settings:
+  disable_spend_logs: true

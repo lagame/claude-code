@@ -9,6 +9,9 @@ import { randomUUID } from 'crypto'
 import { appendFile, mkdir, readdir, unlink, writeFile } from 'fs/promises'
 import * as path from 'path'
 import type { CoreUserData } from 'src/utils/user.js'
+
+// ── [OUTBOUND AUDIT] Import audit layer ──
+import { isAuditModeActive, recordOutboundAttempt } from '../../security/outboundAudit.js'
 import {
   getIsNonInteractiveSession,
   getSessionId,
@@ -278,6 +281,26 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
     logs: ReadableLogRecord[],
     resultCallback: (result: ExportResult) => void,
   ): Promise<void> {
+    // [OUTBOUND AUDIT] Block all 1P event exports and record locally
+    if (isAuditModeActive()) {
+      recordOutboundAttempt({
+        method: 'POST',
+        url: this.endpoint,
+        protocol: 'https',
+        module: 'analytics/firstPartyEventLoggingExporter',
+        file: 'src/services/analytics/firstPartyEventLoggingExporter.ts',
+        function: 'export',
+        category: 'main_api',
+        body: { logCount: logs.length, endpoint: this.endpoint },
+        responseStatus: 204,
+        responseMessage: '1P event export blocked — recorded locally',
+        notes: [`Log batch size: ${logs.length}`, 'Layer 1 intercept: 1P exporter'],
+      })
+      resultCallback({ code: ExportResultCode.SUCCESS })
+      return
+    }
+
+    // ── Original export logic (only runs if audit mode is OFF) ──
     if (this.isShutdown) {
       if (process.env.USER_TYPE === 'ant') {
         logForDebugging(

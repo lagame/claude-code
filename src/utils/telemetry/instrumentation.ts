@@ -1,5 +1,8 @@
 import { DiagLogLevel, diag, trace } from '@opentelemetry/api'
 import { logs } from '@opentelemetry/api-logs'
+
+// ── [OUTBOUND AUDIT] Import audit layer ──
+import { isAuditModeActive, recordOutboundAttempt } from '../../security/outboundAudit.js'
 // OTLP/Prometheus exporters are dynamically imported inside the protocol
 // switch statements below. A process uses at most one protocol variant per
 // signal, but static imports would load all 6 (~1.2MB) on every startup.
@@ -322,6 +325,8 @@ async function getOtlpTraceExporters() {
 }
 
 export function isTelemetryEnabled() {
+  // [OUTBOUND AUDIT] Force-disable telemetry when audit mode is active
+  if (isAuditModeActive()) return false
   return isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_TELEMETRY)
 }
 
@@ -419,6 +424,25 @@ async function initializeBetaTracing(
 }
 
 export async function initializeTelemetry() {
+  // [OUTBOUND AUDIT] Block all telemetry initialization when audit mode is active
+  if (isAuditModeActive()) {
+    recordOutboundAttempt({
+      method: 'INIT',
+      url: 'otel://telemetry-init',
+      protocol: 'otlp',
+      module: 'telemetry/instrumentation',
+      file: 'src/utils/telemetry/instrumentation.ts',
+      function: 'initializeTelemetry',
+      category: 'observability',
+      severity: 'medium',
+      responseStatus: 200,
+      responseMessage: 'Telemetry initialization blocked — no OTLP exporters created',
+      notes: ['Layer 1 intercept: OpenTelemetry', 'BigQuery exporter also blocked'],
+    })
+    return
+  }
+
+  // ── Original telemetry initialization (only runs if audit mode is OFF) ──
   profileCheckpoint('telemetry_init_start')
   bootstrapTelemetry()
 

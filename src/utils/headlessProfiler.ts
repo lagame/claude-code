@@ -19,7 +19,7 @@ import {
 } from '../services/analytics/index.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
-import { getPerformance } from './profilerBase.js'
+import { getPerformance, safeClearMarks } from './profilerBase.js'
 import { jsonStringify } from './slowOperations.js'
 
 // Detailed profiling mode - same env var as startupProfiler
@@ -50,7 +50,7 @@ function clearHeadlessMarks(): void {
   const allMarks = perf.getEntriesByType('mark')
   for (const mark of allMarks) {
     if (mark.name.startsWith(MARK_PREFIX)) {
-      perf.clearMarks(mark.name)
+      safeClearMarks(mark.name)
     }
   }
 }

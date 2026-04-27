@@ -19,6 +19,19 @@ export function getPerformance(): typeof PerformanceType {
   return performance!
 }
 
+/**
+ * Guard against partial/monkey-patched performance objects that may not
+ * expose clearMarks in some runtimes.
+ */
+export function safeClearMarks(name?: string): void {
+  const perf = getPerformance() as unknown as {
+    clearMarks?: (markName?: string) => void
+  }
+  if (typeof perf.clearMarks === 'function') {
+    perf.clearMarks(name)
+  }
+}
+
 export function formatMs(ms: number): string {
   return ms.toFixed(3)
 }

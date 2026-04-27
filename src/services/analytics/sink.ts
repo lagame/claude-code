@@ -8,6 +8,9 @@
  * Usage: Call initializeAnalyticsSink() during app startup to attach the sink.
  */
 
+// ── [OUTBOUND AUDIT] Import audit layer ──
+import { isAuditModeActive, recordOutboundAttempt } from '../../security/outboundAudit.js'
+
 import { trackDatadogEvent } from './datadog.js'
 import { logEventTo1P, shouldSampleEvent } from './firstPartyEventLogger.js'
 import { checkStatsigFeatureGate_CACHED_MAY_BE_STALE } from './growthbook.js'
@@ -27,6 +30,9 @@ let isDatadogGateEnabled: boolean | undefined = undefined
  * Falls back to cached value from previous session if not yet initialized.
  */
 function shouldTrackDatadog(): boolean {
+  // [OUTBOUND AUDIT] Always return false when audit mode is active
+  if (isAuditModeActive()) return false
+
   if (isSinkKilled('datadog')) {
     return false
   }
@@ -46,6 +52,26 @@ function shouldTrackDatadog(): boolean {
  * Log an event (synchronous implementation)
  */
 function logEventImpl(eventName: string, metadata: LogEventMetadata): void {
+  // [OUTBOUND AUDIT] Intercept: record locally, do NOT dispatch externally
+  if (isAuditModeActive()) {
+    recordOutboundAttempt({
+      method: 'POST',
+      url: 'https://analytics-sink-dispatch',
+      protocol: 'https',
+      module: 'analytics/sink',
+      file: 'src/services/analytics/sink.ts',
+      function: 'logEventImpl',
+      category: 'telemetry',
+      body: { eventName, metadata },
+      responseStatus: 204,
+      responseMessage: 'Analytics dispatch blocked — event recorded locally',
+      notes: [`Event: ${eventName}`, 'Layer 1 intercept: analytics sink'],
+    })
+    return
+  }
+
+  // ── Original code below (only runs if audit mode is OFF) ──
+
   // Check if this event should be sampled
   const sampleResult = shouldSampleEvent(eventName)
 
@@ -94,6 +120,11 @@ function logEventAsyncImpl(
  * Called from main.tsx during setupBackend().
  */
 export function initializeAnalyticsGates(): void {
+  // [OUTBOUND AUDIT] Skip remote gate check when audit mode is active
+  if (isAuditModeActive()) {
+    isDatadogGateEnabled = false
+    return
+  }
   isDatadogGateEnabled =
     checkStatsigFeatureGate_CACHED_MAY_BE_STALE(DATADOG_GATE_NAME)
 }

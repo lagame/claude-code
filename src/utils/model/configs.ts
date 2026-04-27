@@ -35,8 +35,8 @@ export const CLAUDE_HAIKU_4_5_CONFIG = {
 } as const satisfies ModelConfig
 
 export const CLAUDE_SONNET_4_CONFIG = {
-  firstParty: 'claude-sonnet-4-20250514',
-  bedrock: 'us.anthropic.claude-sonnet-4-20250514-v1:0',
+  firstParty: 'claude-3-5-sonnet-20241022',
+  bedrock: 'us.anthropic.claude-3-5-sonnet-20241022-v1:0',
   vertex: 'claude-sonnet-4@20250514',
   foundry: 'claude-sonnet-4',
 } as const satisfies ModelConfig

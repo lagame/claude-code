@@ -1,5 +1,8 @@
 import { GrowthBook } from '@growthbook/growthbook'
 import { isEqual, memoize } from 'lodash-es'
+
+// ── [OUTBOUND AUDIT] Import audit layer ──
+import { isAuditModeActive, recordOutboundAttempt } from '../../security/outboundAudit.js'
 import {
   getIsNonInteractiveSession,
   getSessionTrustAccepted,
@@ -420,6 +423,25 @@ function syncRemoteEvalToDisk(): void {
  * Check if GrowthBook operations should be enabled
  */
 function isGrowthBookEnabled(): boolean {
+  // [OUTBOUND AUDIT] Disable GrowthBook when audit mode is active.
+  // This prevents HTTP calls to api.anthropic.com for feature flags.
+  // All features return their default values (disabled/safe).
+  if (isAuditModeActive()) {
+    recordOutboundAttempt({
+      method: 'GET',
+      url: 'https://api.anthropic.com/growthbook-remote-eval',
+      protocol: 'https',
+      module: 'analytics/growthbook',
+      file: 'src/services/analytics/growthbook.ts',
+      function: 'isGrowthBookEnabled',
+      category: 'feature_flags',
+      severity: 'medium',
+      responseStatus: 200,
+      responseMessage: 'GrowthBook disabled — all flags use safe defaults',
+      notes: ['Layer 1 intercept: feature flags', 'Cron/scheduler defaults to disabled'],
+    })
+    return false
+  }
   // GrowthBook depends on 1P event logging.
   return is1PEventLoggingEnabled()
 }

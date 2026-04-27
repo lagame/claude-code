@@ -29,7 +29,12 @@
 
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
-import { formatMs, formatTimelineLine, getPerformance } from './profilerBase.js'
+import {
+  formatMs,
+  formatTimelineLine,
+  getPerformance,
+  safeClearMarks,
+} from './profilerBase.js'
 
 // Module-level state - initialized once when the module loads
 // eslint-disable-next-line custom-rules/no-process-env-top-level
@@ -53,7 +58,7 @@ export function startQueryProfile(): void {
   const perf = getPerformance()
 
   // Clear previous marks and memory snapshots
-  perf.clearMarks()
+  safeClearMarks()
   memorySnapshots.clear()
   firstTokenTime = null
 

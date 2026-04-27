@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find \"C:\\\\Users\\\\Cris\\\\source\\\\claude-code\\\\src\" -maxdepth 1 -type f -exec wc -l {})",
+      "Bash(find /c/Users/Cris/source/claude-code -name *.json -path *config* -o -name *.json -path *model*)",
+      "Bash(xargs grep:*)",
+      "Bash(find /c/Users/Cris/source/claude-code -path */commands/*buddy* -o -path *buddy* -name *.ts -o -name *.tsx)",
+      "Bash(grep -r \"easter\\\\|buggy\\\\|weird\\\\|strange\\\\|cursed\" /c/Users/Cris/source/claude-code/src --include=*.ts --include=*.tsx)",
+      "Bash(grep -r \"meme\\\\|lol\\\\|haha\\\\|shrug\\\\|dumpster\\\\|party\\\\|🎉\\\\|😂\" /c/Users/Cris/source/claude-code/src --include=*.ts --include=*.tsx)",
+      "Bash(grep -r \"tengu\\\\|Chicago\\\\|Kairos\" /c/Users/Cris/source/claude-code/src --include=*.ts --include=*.tsx)",
+      "Bash(grep -r \"getKairosActive\\\\|KAIROS\\\\|kairosActive\" /c/Users/Cris/source/claude-code/src --include=*.ts --include=*.tsx)",
+      "Bash(grep -r \"Capybara\\\\|Tengu\\\\|animal\\\\|codename\" /c/Users/Cris/source/claude-code/src --include=*.ts --include=*.tsx)",
+      "Bash(curl:*)"
+    ]
+  }
+}

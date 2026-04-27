@@ -9,6 +9,9 @@ import { MODEL_COSTS } from '../../utils/modelCost.js'
 import { isAnalyticsDisabled } from './config.js'
 import { getEventMetadata } from './metadata.js'
 
+// ── [OUTBOUND AUDIT] Import audit layer ──
+import { isAuditModeActive, recordOutboundAttempt } from '../../security/outboundAudit.js'
+
 const DATADOG_LOGS_ENDPOINT =
   'https://http-intake.logs.us5.datadoghq.com/api/v2/logs'
 const DATADOG_CLIENT_TOKEN = 'pubbbf48e6d78dae54bceaa4acf463299bf'
@@ -105,6 +108,26 @@ async function flushLogs(): Promise<void> {
   const logsToSend = logBatch
   logBatch = []
 
+  // [OUTBOUND AUDIT] Block Datadog dispatch and record locally
+  if (isAuditModeActive()) {
+    recordOutboundAttempt({
+      method: 'POST',
+      url: DATADOG_LOGS_ENDPOINT,
+      protocol: 'https',
+      headers: { 'Content-Type': 'application/json', 'DD-API-KEY': DATADOG_CLIENT_TOKEN },
+      body: { batchSize: logsToSend.length, events: logsToSend.slice(0, 3) },
+      module: 'analytics/datadog',
+      file: 'src/services/analytics/datadog.ts',
+      function: 'flushLogs',
+      category: 'telemetry',
+      responseStatus: 204,
+      responseMessage: 'Datadog log flush blocked — recorded locally',
+      notes: [`Batch size: ${logsToSend.length}`, 'Layer 1 intercept: Datadog'],
+    })
+    return
+  }
+
+  // ── Original Datadog dispatch (only runs if audit mode is OFF) ──
   try {
     await axios.post(DATADOG_LOGS_ENDPOINT, logsToSend, {
       headers: {
@@ -128,6 +151,12 @@ function scheduleFlush(): void {
 }
 
 export const initializeDatadog = memoize(async (): Promise<boolean> => {
+  // [OUTBOUND AUDIT] Prevent Datadog initialization when audit mode is active
+  if (isAuditModeActive()) {
+    datadogInitialized = false
+    return false
+  }
+
   if (isAnalyticsDisabled()) {
     datadogInitialized = false
     return false
